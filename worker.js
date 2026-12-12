@@ -57,6 +57,7 @@ export default {
   async fetch(req, env, ctx) {
     if (req.method === 'OPTIONS') return new Response(null, { headers: CORS });
     const url = new URL(req.url);
+    if (url.pathname === '/robots.txt') return new Response('User-agent: *\nAllow: /\n', { headers: { ...CORS, 'Content-Type': 'text/plain' } });
     if (url.pathname !== '/flights') return json({ ok: true, info: 'Gray Line flight data. Use /flights?area=all' }, 300);
     const area = AREA[url.searchParams.get('area')] ? url.searchParams.get('area') : 'all';
     const cacheKey = new Request(`${url.origin}/flights?area=${area}`);
