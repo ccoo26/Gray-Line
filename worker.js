@@ -4,6 +4,7 @@
 // so every Gray Line user shares the same request.
 //
 // GET /flights?area=all|na|sa|eu|af|as|oc
+// GET /time  -> {"ms": current UTC time in milliseconds} for Gray Line's clock sync
 // Reply: {"src":"opensky","t":1734000000,"ac":[[lon,lat,speed_m_s,track_deg],...]}
 
 const AREA = { na: [-170, -50, 8, 75], sa: [-95, -30, -58, 15], eu: [-25, 45, 33, 72], af: [-22, 55, -37, 38], as: [55, 150, -5, 60], oc: [105, 180, -50, 5] };
@@ -57,6 +58,7 @@ export default {
   async fetch(req, env, ctx) {
     if (req.method === 'OPTIONS') return new Response(null, { headers: CORS });
     const url = new URL(req.url);
+    if (url.pathname === '/time') return new Response(JSON.stringify({ ms: Date.now() }), { headers: { ...CORS, 'Content-Type': 'application/json', 'Cache-Control': 'no-store' } });
     if (url.pathname === '/robots.txt') return new Response('User-agent: *\nAllow: /\n', { headers: { ...CORS, 'Content-Type': 'text/plain' } });
     if (url.pathname !== '/flights') return json({ ok: true, info: 'Gray Line flight data. Use /flights?area=all' }, 300);
     const area = AREA[url.searchParams.get('area')] ? url.searchParams.get('area') : 'all';
