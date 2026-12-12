@@ -5,6 +5,7 @@
 //
 // GET /flights?area=all|na|sa|eu|af|as|oc
 // GET /time  -> {"ms": current UTC time in milliseconds} for Gray Line's clock sync
+// GET /p?u=URL -> pass-through for NWS radar tiles (IEM) and NWS alerts, with CORS and a short cache
 // GET /info?cs=CALLSIGN&hex=ICAO24 -> airline, from/to airports, aircraft type (adsbdb.com), cached a day
 // Reply: {"src":"opensky","t":1734000000,"ac":[[lon,lat,speed_m_s,track_deg,hex,callsign,alt_m,country],...]}
 
@@ -20,6 +21,18 @@ const CORS = { 'Access-Control-Allow-Origin': '*', 'Access-Control-Allow-Methods
 const json = (obj, maxAge = 90) => new Response(JSON.stringify(obj), { headers: { ...CORS, 'Content-Type': 'application/json', 'Cache-Control': `public, max-age=${maxAge}` } });
 const sleep = ms => new Promise(r => setTimeout(r, ms));
 const inBox = (b, lon, lat) => !b || (lon >= b[0] && lon <= b[1] && lat >= b[2] && lat <= b[3]);
+
+const PASS = { 'mesonet.agron.iastate.edu': 240, 'api.weather.gov': 60 };
+async function pass(target, ctx) {
+  let u; try { u = new URL(target); } catch (e) { return json({ ok: false, err: 'bad url' }, 30); }
+  const ttl = PASS[u.hostname]; if (u.protocol !== 'https:' || !ttl) return json({ ok: false, err: 'host not allowed' }, 300);
+  const key = new Request(u.href); const hit = await caches.default.match(key); if (hit) return hit;
+  const r = await fetch(u.href, { headers: { 'User-Agent': 'GrayLine/1.0 (github.com/ccoo26/Gray-Line)', 'Accept': u.hostname === 'api.weather.gov' ? 'application/geo+json' : '*/*' } });
+  const h = new Headers({ ...CORS, 'Content-Type': r.headers.get('Content-Type') || 'application/octet-stream', 'Cache-Control': `public, max-age=${ttl}` });
+  const res = new Response(r.body, { status: r.status, headers: h });
+  if (r.ok) ctx.waitUntil(caches.default.put(key, res.clone()));
+  return res;
+}
 
 async function adsbdb(path) {
   try { const r = await fetch('https://api.adsbdb.com/v0/' + path, { headers: { 'User-Agent': 'GrayLine/1.0' } }); if (!r.ok) return null; return (await r.json()).response || null; } catch (e) { return null; }
@@ -74,6 +87,7 @@ export default {
     if (req.method === 'OPTIONS') return new Response(null, { headers: CORS });
     const url = new URL(req.url);
     if (url.pathname === '/time') return new Response(JSON.stringify({ ms: Date.now() }), { headers: { ...CORS, 'Content-Type': 'application/json', 'Cache-Control': 'no-store' } });
+    if (url.pathname === '/p') return pass(url.searchParams.get('u') || '', ctx);
     if (url.pathname === '/info') return info((url.searchParams.get('cs') || '').toUpperCase().trim(), (url.searchParams.get('hex') || '').toLowerCase().trim(), ctx, url.origin);
     if (url.pathname === '/robots.txt') return new Response('User-agent: *\nAllow: /\n', { headers: { ...CORS, 'Content-Type': 'text/plain' } });
     if (url.pathname !== '/flights') return json({ ok: true, info: 'Gray Line flight data. Use /flights?area=all' }, 300);
