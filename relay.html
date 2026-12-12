@@ -1,0 +1,19 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><title>Gray Line · data relay</title></head>
+<body>
+<script>
+// Data relay for Gray Line. Some flight-data servers refuse requests from a page opened
+// straight from a file. Gray Line loads this page in a hidden frame and asks it to fetch
+// the public flight data from a real web address. Only the hosts listed here are allowed.
+const ALLOW=['opensky-network.org','api.adsb.lol','api.airplanes.live'];
+addEventListener('message',async e=>{
+  const m=e.data;if(!m||m.glRelay!==1||typeof m.url!='string')return;
+  const reply=d=>e.source&&e.source.postMessage(Object.assign({glRelay:1,id:m.id},d),'*');
+  let u;try{u=new URL(m.url)}catch(_){return reply({ok:false,err:'bad url'})}
+  if(u.protocol!='https:'||!ALLOW.includes(u.hostname))return reply({ok:false,err:'host not allowed'});
+  try{const r=await fetch(u.href,{cache:'no-store'});if(!r.ok)return reply({ok:false,err:'HTTP '+r.status});reply({ok:true,data:await r.json()})}
+  catch(err){reply({ok:false,err:String(err)})}
+});
+parent!==window&&parent.postMessage({glRelay:1,ready:true},'*');
+</script>
+</body></html>

@@ -1,0 +1,13 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="referrer" content="strict-origin-when-cross-origin">
+<title>Gray Line · ISS live view</title>
+<style>html,body{margin:0;height:100%;background:#000}iframe{border:0;width:100%;height:100%;display:block}</style></head>
+<body><iframe id="v" title="ISS live video" allow="autoplay; encrypted-media; picture-in-picture; fullscreen" referrerpolicy="strict-origin-when-cross-origin" allowfullscreen></iframe>
+<script>
+// Player page for Gray Line. YouTube needs the page that shows its player to have a web address,
+// so Gray Line (which can run from a file) shows this page, and this page shows the video.
+const q=new URLSearchParams(location.search),ok=s=>/^[\w-]{6,40}$/.test(s||'');
+const ch=ok(q.get('ch'))?q.get('ch'):'UCLA_DiR1FfKNvjuUpBHmylQ',vid=ok(q.get('v'))?q.get('v'):'';
+document.getElementById('v').src=vid?`https://www.youtube.com/embed/${vid}?autoplay=1&mute=1`:`https://www.youtube.com/embed/live_stream?channel=${ch}&autoplay=1&mute=1`;
+</script></body></html>
