@@ -5,7 +5,8 @@
 //
 // GET /flights?area=all|na|sa|eu|af|as|oc
 // GET /time  -> {"ms": current UTC time in milliseconds} for Gray Line's clock sync
-// Reply: {"src":"opensky","t":1734000000,"ac":[[lon,lat,speed_m_s,track_deg],...]}
+// GET /info?cs=CALLSIGN&hex=ICAO24 -> airline, from/to airports, aircraft type (adsbdb.com), cached a day
+// Reply: {"src":"opensky","t":1734000000,"ac":[[lon,lat,speed_m_s,track_deg,hex,callsign,alt_m,country],...]}
 
 const AREA = { na: [-170, -50, 8, 75], sa: [-95, -30, -58, 15], eu: [-25, 45, 33, 72], af: [-22, 55, -37, 38], as: [55, 150, -5, 60], oc: [105, 180, -50, 5] };
 
@@ -20,13 +21,27 @@ const json = (obj, maxAge = 90) => new Response(JSON.stringify(obj), { headers: 
 const sleep = ms => new Promise(r => setTimeout(r, ms));
 const inBox = (b, lon, lat) => !b || (lon >= b[0] && lon <= b[1] && lat >= b[2] && lat <= b[3]);
 
+async function adsbdb(path) {
+  try { const r = await fetch('https://api.adsbdb.com/v0/' + path, { headers: { 'User-Agent': 'GrayLine/1.0' } }); if (!r.ok) return null; return (await r.json()).response || null; } catch (e) { return null; }
+}
+const ap = a => a ? { iata: a.iata_code || '', icao: a.icao_code || '', name: a.name || '', city: a.municipality || '', country: a.country_name || '' } : null;
+
+async function info(cs, hex, ctx, origin) {
+  const key = new Request(`${origin}/info?cs=${encodeURIComponent(cs)}&hex=${encodeURIComponent(hex)}`);
+  const hit = await caches.default.match(key); if (hit) return hit;
+  const out = { ok: true };
+  if (/^[A-Z0-9]{2,8}$/.test(cs)) { const r = await adsbdb('callsign/' + cs); const f = r && r.flightroute; if (f) { out.flight = f.callsign_iata || f.callsign || cs; out.airline = f.airline ? f.airline.name : ''; out.from = ap(f.origin); out.to = ap(f.destination); } }
+  if (/^[0-9a-f]{6}$/.test(hex)) { const r = await adsbdb('aircraft/' + hex); const a = r && r.aircraft; if (a) { out.type = [a.manufacturer, a.type].filter(Boolean).join(' '); out.reg = a.registration || ''; out.owner = a.registered_owner || ''; out.photo = a.url_photo_thumbnail || ''; } }
+  const res = json(out, 86400); ctx.waitUntil(caches.default.put(key, res.clone())); return res;
+}
+
 async function fromOpenSky(b) {
   let u = 'https://opensky-network.org/api/states/all';
   if (b) u += `?lamin=${b[2]}&lomin=${b[0]}&lamax=${b[3]}&lomax=${b[1]}`;
   const r = await fetch(u, { headers: { 'User-Agent': 'GrayLine/1.0 (free world clock; github.com/ccoo26/Gray-Line)' } });
   if (!r.ok) throw new Error('OpenSky HTTP ' + r.status);
   const d = await r.json();
-  const ac = (d.states || []).filter(s => !s[8] && s[5] != null && s[6] != null && s[9] > 30).map(s => [+s[5].toFixed(3), +s[6].toFixed(3), Math.round(s[9]), Math.round(s[10] || 0)]);
+  const ac = (d.states || []).filter(s => !s[8] && s[5] != null && s[6] != null && s[9] > 30).map(s => [+s[5].toFixed(3), +s[6].toFixed(3), Math.round(s[9]), Math.round(s[10] || 0), s[0] || '', (s[1] || '').trim(), Math.round(s[7] ?? s[13] ?? 0), s[2] || '']);
   if (!ac.length) throw new Error('OpenSky empty');
   return ac;
 }
@@ -44,7 +59,7 @@ async function fromRing(b) {
         if (!r.ok) continue;
         const d = await r.json();
         for (const p of d.ac || d.aircraft || []) if (p.lat != null && p.alt_baro !== 'ground' && p.gs > 60 && inBox(b, p.lon, p.lat))
-          seen.set(p.hex, [+p.lon.toFixed(3), +p.lat.toFixed(3), Math.round(p.gs * 0.5144), Math.round(p.track || 0)]);
+          seen.set(p.hex, [+p.lon.toFixed(3), +p.lat.toFixed(3), Math.round(p.gs * 0.5144), Math.round(p.track || 0), p.hex || '', (p.flight || '').trim(), Math.round((+p.alt_baro || 0) * 0.3048), '']);
         break;
       } catch (e) {}
     }
@@ -59,6 +74,7 @@ export default {
     if (req.method === 'OPTIONS') return new Response(null, { headers: CORS });
     const url = new URL(req.url);
     if (url.pathname === '/time') return new Response(JSON.stringify({ ms: Date.now() }), { headers: { ...CORS, 'Content-Type': 'application/json', 'Cache-Control': 'no-store' } });
+    if (url.pathname === '/info') return info((url.searchParams.get('cs') || '').toUpperCase().trim(), (url.searchParams.get('hex') || '').toLowerCase().trim(), ctx, url.origin);
     if (url.pathname === '/robots.txt') return new Response('User-agent: *\nAllow: /\n', { headers: { ...CORS, 'Content-Type': 'text/plain' } });
     if (url.pathname !== '/flights') return json({ ok: true, info: 'Gray Line flight data. Use /flights?area=all' }, 300);
     const area = AREA[url.searchParams.get('area')] ? url.searchParams.get('area') : 'all';
