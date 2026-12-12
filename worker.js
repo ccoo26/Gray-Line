@@ -33,9 +33,12 @@ async function fromOpenSky(b) {
 async function fromRing(b) {
   const hubs = HUBS.filter(h => inBox(b && [b[0] - 5, b[1] + 5, b[2] - 5, b[3] + 5], h[1], h[0]));
   const seen = new Map();
+  let calls = 0; // free plan allows 50 outbound requests per visit
   for (const [lat, lon] of hubs) {
+    if (calls >= 45) break;
     for (const base of ['https://api.airplanes.live/v2/point', 'https://api.adsb.lol/v2/point']) {
       try {
+        calls++;
         const r = await fetch(`${base}/${lat}/${lon}/250`, { headers: { 'User-Agent': 'GrayLine/1.0' } });
         if (!r.ok) continue;
         const d = await r.json();
