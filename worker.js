@@ -1,0 +1,72 @@
+// Gray Line flight data worker (Cloudflare Workers, free plan)
+// Fetches live aircraft positions and returns them with a CORS header so
+// Gray Line can read them from any device. Results are cached for 90 seconds
+// so every Gray Line user shares the same request.
+//
+// GET /flights?area=all|na|sa|eu|af|as|oc
+// Reply: {"src":"opensky","t":1734000000,"ac":[[lon,lat,speed_m_s,track_deg],...]}
+
+const AREA = { na: [-170, -50, 8, 75], sa: [-95, -30, -58, 15], eu: [-25, 45, 33, 72], af: [-22, 55, -37, 38], as: [55, 150, -5, 60], oc: [105, 180, -50, 5] };
+
+// Busy airports used when OpenSky is unavailable (airplanes.live / adsb.lol only answer
+// "planes within 250 nm of a point", so we ask around these hubs).
+const HUBS = [[40.7,-74],[33.9,-84.4],[41.9,-87.6],[32.9,-97],[39.8,-104.7],[34,-118.4],[37.6,-122.4],[47.4,-122.3],[25.8,-80.3],[45,-93.3],[43.7,-79.6],[19.4,-99.1],
+  [51.5,-0.4],[50,8.6],[48.9,2.5],[41.3,2.1],[41.8,12.3],[52.3,4.8],[59.6,17.9],[55.4,37.6],[41.3,28.8],[25.3,55.4],[28.6,77.1],[19.1,72.9],[13.7,100.7],[1.4,104],
+  [22.3,113.9],[31.1,121.8],[40.1,116.6],[35.5,139.8],[37.5,127],[-33.9,151.2],[-37.7,144.8],[-23.4,-46.5],[-34.8,-58.5],[4.7,-74.1],[-1.3,36.9],[-26.1,28.2],[30.1,31.4],[64.1,-21.9],[61.2,-150],[21.3,-157.9],[-37,174.8]];
+
+const CORS = { 'Access-Control-Allow-Origin': '*', 'Access-Control-Allow-Methods': 'GET, OPTIONS' };
+const json = (obj, maxAge = 90) => new Response(JSON.stringify(obj), { headers: { ...CORS, 'Content-Type': 'application/json', 'Cache-Control': `public, max-age=${maxAge}` } });
+const sleep = ms => new Promise(r => setTimeout(r, ms));
+const inBox = (b, lon, lat) => !b || (lon >= b[0] && lon <= b[1] && lat >= b[2] && lat <= b[3]);
+
+async function fromOpenSky(b) {
+  let u = 'https://opensky-network.org/api/states/all';
+  if (b) u += `?lamin=${b[2]}&lomin=${b[0]}&lamax=${b[3]}&lomax=${b[1]}`;
+  const r = await fetch(u, { headers: { 'User-Agent': 'GrayLine/1.0 (free world clock; github.com/ccoo26/Gray-Line)' } });
+  if (!r.ok) throw new Error('OpenSky HTTP ' + r.status);
+  const d = await r.json();
+  const ac = (d.states || []).filter(s => !s[8] && s[5] != null && s[6] != null && s[9] > 30).map(s => [+s[5].toFixed(3), +s[6].toFixed(3), Math.round(s[9]), Math.round(s[10] || 0)]);
+  if (!ac.length) throw new Error('OpenSky empty');
+  return ac;
+}
+
+async function fromRing(b) {
+  const hubs = HUBS.filter(h => inBox(b && [b[0] - 5, b[1] + 5, b[2] - 5, b[3] + 5], h[1], h[0]));
+  const seen = new Map();
+  for (const [lat, lon] of hubs) {
+    for (const base of ['https://api.airplanes.live/v2/point', 'https://api.adsb.lol/v2/point']) {
+      try {
+        const r = await fetch(`${base}/${lat}/${lon}/250`, { headers: { 'User-Agent': 'GrayLine/1.0' } });
+        if (!r.ok) continue;
+        const d = await r.json();
+        for (const p of d.ac || d.aircraft || []) if (p.lat != null && p.alt_baro !== 'ground' && p.gs > 60 && inBox(b, p.lon, p.lat))
+          seen.set(p.hex, [+p.lon.toFixed(3), +p.lat.toFixed(3), Math.round(p.gs * 0.5144), Math.round(p.track || 0)]);
+        break;
+      } catch (e) {}
+    }
+    await sleep(1050); // stay under 1 request per second
+  }
+  if (!seen.size) throw new Error('ring empty');
+  return [...seen.values()];
+}
+
+export default {
+  async fetch(req, env, ctx) {
+    if (req.method === 'OPTIONS') return new Response(null, { headers: CORS });
+    const url = new URL(req.url);
+    if (url.pathname !== '/flights') return json({ ok: true, info: 'Gray Line flight data. Use /flights?area=all' }, 300);
+    const area = AREA[url.searchParams.get('area')] ? url.searchParams.get('area') : 'all';
+    const cacheKey = new Request(`${url.origin}/flights?area=${area}`);
+    const cache = caches.default;
+    const hit = await cache.match(cacheKey);
+    if (hit) return hit;
+    const b = AREA[area];
+    let ac = null, src = '', err = [];
+    try { ac = await fromOpenSky(b); src = 'opensky'; } catch (e) { err.push(String(e.message || e)); }
+    if (!ac) { try { ac = await fromRing(b); src = 'airplanes.live/adsb.lol'; } catch (e) { err.push(String(e.message || e)); } }
+    if (!ac) return json({ ok: false, err }, 30);
+    const res = json({ ok: true, src, t: Math.floor(Date.now() / 1000), ac });
+    ctx.waitUntil(cache.put(cacheKey, res.clone()));
+    return res;
+  }
+};
