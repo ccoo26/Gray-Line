@@ -6,6 +6,7 @@
 // GET /flights?area=all|na|sa|eu|af|as|oc
 // GET /time  -> {"ms": current UTC time in milliseconds} for Gray Line's clock sync
 // GET /p?u=URL -> pass-through for NWS radar tiles (IEM), NWS alerts and PSK Reporter history, with CORS and a short cache
+// GET /route?cs=CALLSIGN&lat=..&lon=.. -> airports this flight number serves (adsb.lol, uses the plane's position), cached 10 min
 // GET /info?cs=CALLSIGN&hex=ICAO24 -> airline, from/to airports, aircraft type (adsbdb.com), cached a day
 // Reply: {"src":"opensky","t":1734000000,"ac":[[lon,lat,speed_m_s,track_deg,hex,callsign,alt_m,country],...]}
 
@@ -32,6 +33,28 @@ async function pass(target, ctx) {
   const res = new Response(r.body, { status: r.status, headers: h });
   if (r.ok) ctx.waitUntil(caches.default.put(key, res.clone()));
   return res;
+}
+
+async function route(cs, lat, lon, ctx, origin) {
+  if (!/^[A-Z0-9]{2,8}$/.test(cs) || !isFinite(lat) || !isFinite(lon)) return json({ ok: false, err: 'bad request' }, 60);
+  const key = new Request(`${origin}/route?cs=${cs}&lat=${Math.round(lat)}&lon=${Math.round(lon)}`);
+  const hit = await caches.default.match(key); if (hit) return hit;
+  let out = { ok: false };
+  try {
+    const r = await fetch('https://api.adsb.lol/api/0/routeset', { method: 'POST', headers: { 'Content-Type': 'application/json', 'User-Agent': 'GrayLine/1.0' }, body: JSON.stringify({ planes: [{ callsign: cs, lat, lng: lon }] }) });
+    if (r.ok) {
+      let d = await r.json(); if (typeof d === 'string') { try { d = JSON.parse(d); } catch (e) {} }
+      const it = Array.isArray(d) ? d[0] : (d && (d.routes || d.planes || [d]))[0];
+      const aps = it && (it._airports || it.airports);
+      if (Array.isArray(aps) && aps.length >= 2) out = { ok: true, src: 'adsb.lol', plausible: it.plausible, airports: aps.map(a => ({ iata: a.iata || '', icao: a.icao || '', name: a.name || '', city: a.location || a.city || '', lat: +a.lat, lon: +(a.lon ?? a.lng) })) };
+    }
+  } catch (e) {}
+  if (!out.ok) {
+    const r = await adsbdb('callsign/' + cs); const f = r && r.flightroute;
+    const p = a => ({ iata: a.iata_code || '', icao: a.icao_code || '', name: a.name || '', city: a.municipality || '', lat: +a.latitude, lon: +a.longitude });
+    if (f && f.origin && f.destination) out = { ok: true, src: 'adsbdb', airports: [p(f.origin), p(f.destination)] };
+  }
+  const res = json(out, out.ok ? 600 : 120); ctx.waitUntil(caches.default.put(key, res.clone())); return res;
 }
 
 async function adsbdb(path) {
@@ -88,6 +111,7 @@ export default {
     const url = new URL(req.url);
     if (url.pathname === '/time') return new Response(JSON.stringify({ ms: Date.now() }), { headers: { ...CORS, 'Content-Type': 'application/json', 'Cache-Control': 'no-store' } });
     if (url.pathname === '/p') return pass(url.searchParams.get('u') || '', ctx);
+    if (url.pathname === '/route') return route((url.searchParams.get('cs') || '').toUpperCase().trim(), +url.searchParams.get('lat'), +url.searchParams.get('lon'), ctx, url.origin);
     if (url.pathname === '/info') return info((url.searchParams.get('cs') || '').toUpperCase().trim(), (url.searchParams.get('hex') || '').toLowerCase().trim(), ctx, url.origin);
     if (url.pathname === '/robots.txt') return new Response('User-agent: *\nAllow: /\n', { headers: { ...CORS, 'Content-Type': 'text/plain' } });
     if (url.pathname !== '/flights') return json({ ok: true, info: 'Gray Line flight data. Use /flights?area=all' }, 300);
