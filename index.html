@@ -228,7 +228,7 @@ const UI=[
    ['demo','sel','Demo mode',[['off','Off'],['year','A whole year in 15 seconds'],['cycle','Cycle through layers']]]]],
  ['Boxes',Object.entries(BOXES).map(([k,v])=>['box_'+k,'ck',v])],
  ['Help',[['_n0','note','<b>Gray Line</b> is a free, live world clock. The map shows where it is day and night right now, with the gray line (sunrise and sunset) glowing between them. Everything updates on its own.'],['_nAbout','note','<b>About:</b> Gray Line was made by Carson Coordes. I built it because watching the gray line and the whole world\'s day and night move in real time shouldn\'t take special hardware or a subscription. It runs in any browser and it\'s free for everyone, because I think that\'s the best way to share software.'],['_nPriv','note','<b>Your data stays on your device:</b> there are no accounts and no tracking. Your settings, location, call sign and pins are saved only in this browser on this device, and Gray Line never collects them. To show live data, the map asks free public services for it directly (for example, your weather is looked up using your location, and PSK Reporter and WSPR are looked up using your call sign). Clearing this site\'s data in your browser erases everything Gray Line saved.'],['_n1','note','<b>Moving around:</b> scroll the mouse wheel or pinch to zoom in (it stops when the map is as detailed as it gets), drag to move, and double-click to go back to the whole world.'],['_n2','note',"<b>Bottom bar:</b> UTC time, your local time, today's sunrise and sunset, the weather where you are and today's forecast. Keys for any data layers you turn on appear to the right. Hover over or tap the small ‹ tab at the far right for Layers, Boxes and Full screen."],['_n3','note','<b>Time band (top):</b> each column is a 15° slice of the world, showing the hour there and its military time-zone letter (Z is UTC). Your slice is green.'],['_n4','note','<b>Map tab:</b> map style, zoom region, grid lines, historical borders, time zone lines, the red noon line (where the sun is overhead), gray line glow, city lights, moon, city names, ocean and sea names, and night dimming.'],['_n5','note','<b>Weather tab:</b> clouds, radar, rainfall, temperature, wind, pressure, jet stream, sea temperature, snow, aurora, hurricanes with forecast paths, live satellite pictures, humidity, dew point, visibility, thunderstorm potential, ocean waves, currents and tides, and air quality. Each shows a colour key in the bottom bar.'],['_n6','note','<b>Live tab:</b> satellites with trails, the space station, earthquakes, volcanoes and a live video window from the space station.'],['_n7','note','<b>Overlays tab:</b> undersea internet cables, shipping lanes, major flight routes, population and carbon monoxide.'],['_n8','note','<b>Ham radio tab:</b> your live PSK Reporter and WSPR spots (needs your call sign), POTA activators, MUF, DRAP absorption and NCDXF beacons.'],['_n9','note','<b>Pins tab:</b> add up to 50 places, each showing its own local time.'],['_n10','note','<b>Station tab:</b> your call sign and grid square, the time zone for the local clock, internet time correction, units, colours and demo modes.'],['_n11','note','<b>Boxes:</b> extra panels with your station, PSK Reporter summary, space weather, band outlook, X-ray graph, the Sun, NCDXF beacons, Sun and Moon, the map key and the status of every live data source.'],['_n12','note','Most layers need an internet connection. Everything you set is saved in this browser only.']]]];
-const DEF={call:'',grid:'',setup:false,scheme:'green',center:'0',fit:'fill',units:'mi',h12:'1',grid2:'none',mapset:'sat',view:'world',tz:false,band:true,noon:false,gray:true,lights:true,grey:false,moon:false,cities:false,home:true,dim:false,
+const DEF={call:'',grid:'',setup:false,scheme:'green',center:'0',panLon:0,fit:'fill',units:'mi',h12:'1',grid2:'none',mapset:'sat',view:'world',tz:false,band:true,noon:false,gray:true,lights:true,grey:false,moon:false,cities:false,home:true,dim:false,
  clouds:false,radar:false,precip:false,wTemp:false,wWind:false,wPress:false,wJet:false,sst:false,snow:false,aurora:false,volc:false,issCam:false,borders:false,states:false,infoStyle:'map',infoColor:'#ffffff',infoUtc:true,infoLoc:true,infoSun:true,infoWx:true,infoDay:true,infoKeys:true,nwsAlerts:false,issVid:'https://www.youtube.com/watch?v=zY-ep8L9KGQ',flights:false,flightArea:'all',flightAirlines:'',flightMax:'500',so2:false,oceans:false,empire:'off',tzLocal:'',timeSync:true,storms:false,irSat:false,geoColor:false,wGust:false,wHum:false,wDew:false,wFeel:false,wCloud:false,wVis:false,wCape:false,wPop:false,wSnow24:false,wFreeze:false,wUV:false,mWave:false,mCurrent:false,mTide:false,aqi:false,pm25:false,ozone:false,dust:false,
  sats:false,satGroup:'amateur',iss:false,quakes:false,cables:false,sea:false,airRoutes:false,pop:false,co:false,
  psk:false,pskMode:'both',pskColor:'band',pskMins:'60',wspr:false,pota:false,muf:false,drap:false,bcnMap:false,pins:'',demo:'off',keyScroll:'auto',panel:false,boxes:Object.keys(BOXES)};
@@ -327,7 +327,7 @@ let MINZ=1,litKey='',FIRSTW=true,nightA=null,ZS=1,dKey='',DC=null,lastInteract=0
 const VIEWS={na:[-170,-50,8,75],sa:[-95,-30,-58,15],eu:[-25,45,33,72],af:[-22,55,-37,38],as:[55,150,-5,60],oc:[105,180,-50,5]};
 const home=()=>fromGrid(S.grid);
 const parseLoc=v=>{v=(v||'').trim();if(!v)return'';if(fromGrid(v))return v.slice(0,2).toUpperCase()+v.slice(2,4)+v.slice(4).toLowerCase();const m=v.match(/(-?\d+(?:\.\d+)?)\s*[, ]\s*(-?\d+(?:\.\d+)?)/);if(m&&Math.abs(+m[1])<=90&&Math.abs(+m[2])<=180)return toGrid(+m[1],+m[2]);return null};
-const left=()=>{const v=VIEWS[S.view];if(v)return(v[0]+v[1])/2-180;return(S.center=='home'?(home()?.lon??0):+S.center)-180};
+const left=()=>{const v=VIEWS[S.view];if(v)return(v[0]+v[1])/2-180;return(S.center=='home'?(home()?.lon??0):+S.center)+(+S.panLon||0)-180};let PAN=0;
 const px=(lon,lat)=>[n360(lon-left())/360*W,(90-lat)/180*H];
 const img=(src,cors)=>new Promise((ok,no)=>{const i=new Image();if(cors)i.crossOrigin='anonymous';i.onload=()=>ok(i);i.onerror=no;i.src=src});
 function drawWrapped(g,im,alpha,lon0=-180,span=360,lat0=90,lat1=-90){g.save();g.globalAlpha=alpha??1;g.imageSmoothingEnabled=true;const x0=(lon0-left())/360*W,w=span/360*W,y0=(90-lat0)/180*H,h=(lat0-lat1)/180*H;for(const k of[-1,0,1])g.drawImage(im,x0+k*W,y0,w,h);g.restore()}
@@ -486,13 +486,15 @@ let cloudImg=null,radarC=null,aur=null,drapC=null,quakes=[],iss=null,WG=null,muf
 /* ---------- per-second drawing ---------- */
 function draw(now){planeHits.length=0;moonHits.length=0;issHit=null;pskHits.length=0;satHits.length=0;if(!dayI||!W)return;if(dirty||now-lastBase>(S.demo=='year'?200:6e4))compose(now);
  cx.setTransform(1,0,0,1,0,0);cx.fillStyle='#000';cx.fillRect(0,0,cv.width,cv.height);const vv=V();cx.setTransform(vv.sx,0,0,vv.sy,vv.ox,vv.oy);
- const ks=[-1,0,1].filter(k=>k==0||((VIEWS[S.view]||ZM.z>1)&&vv.ox+k*W*vv.sx<cv.width&&vv.ox+(k+1)*W*vv.sx>0));
+ if(PAN&&ZM.z==1){cx.save();cx.setTransform(1,0,0,1,0,0);cx.beginPath();cx.rect(view.ox,0,W*view.sx,cv.height);cx.clip();cx.setTransform(vv.sx,0,0,vv.sy,vv.ox,vv.oy)}
+ const ks=[-1,0,1].filter(k=>k==0||((VIEWS[S.view]||ZM.z>1||PAN)&&vv.ox+k*W*vv.sx<cv.width&&vv.ox+(k+1)*W*vv.sx>0));
  const need=vv.sx>1.05||vv.sy>1.05,settled=Date.now()-lastInteract>300;
  if(need&&settled){const key=[vv.sx.toFixed(4),vv.sy.toFixed(4),vv.ox|0,vv.oy|0,cv.width,cv.height,lastBase,HI.key,HI.ok,RAD.t,S.mapset,S.grey,L('lights'),L('gray')].join('|');
   if(key!==dKey){buildDetail(now,vv,ks);dKey=key}cx.setTransform(1,0,0,1,0,0);cx.drawImage(DC,0,0);cx.setTransform(vv.sx,0,0,vv.sy,vv.ox,vv.oy);hiRequest(vv);if(L('radar'))radRequest(vv)}
  else if(RAD.img&&ZM.z<2){RAD={img:null,t:0,key:''}}
  else for(const k of ks)cx.drawImage(base,k*W,0);
  for(const k of ks){cx.save();cx.translate(k*W,0);overlays(now);cx.restore()}
+ if(PAN&&ZM.z==1)cx.restore();
  band(now)}
 function overlays(now){const fs=W/105/ZM.z,u=W/1000/ZM.z,acc=getComputedStyle(document.documentElement).getPropertyValue('--acc').trim(),h=home();
  if(L('noon')){const x=px(sun(now).lon,0)[0];cx.strokeStyle='rgba(255,60,60,.9)';cx.lineWidth=2*u;cx.beginPath();cx.moveTo(x,0);cx.lineTo(x,H);cx.stroke()}
@@ -726,7 +728,7 @@ function drawBorders(g,lines,col,lw){const Lf=left(),m=g.getTransform(),cw=g.can
    for(let i=0;i<a.length;i+=2){let lo=a[i]-Lf;lo-=360*Math.floor(lo/360);const x=lo/360*W+sh,y=(90-a[i+1])/180*H;
     if(px0===null||Math.abs(x-px0)>W/2)g.moveTo(x,y);else g.lineTo(x,y);px0=x}}}
  g.stroke();g.restore()}
-function V(){return ZM.z==1?view:{sx:view.sx*ZM.z,sy:view.sy*ZM.z,s:view.s*ZM.z,ox:ZM.ox,oy:ZM.oy,bh:view.bh,av:view.av}}
+function V(){return ZM.z==1?(PAN?{...view,ox:view.ox+PAN*view.sx}:view):{sx:view.sx*ZM.z,sy:view.sy*ZM.z,s:view.s*ZM.z,ox:ZM.ox,oy:ZM.oy,bh:view.bh,av:view.av}}
 // deepest zoom before NASA's map pictures (about 500 m per dot, 80,000 dots around the world) start to look blocky
 function maxZ(){return Math.max(4,Math.min(200,80000/(W*view.sx)))}
 function zClamp(){const sy=view.sy*ZM.z,mh=H*sy,mw=W*view.sx*ZM.z;if(mh<=view.av)ZM.oy=view.bh+(view.av-mh)/2;else ZM.oy=Math.min(view.bh,Math.max(view.bh+view.av-mh,ZM.oy));
@@ -738,8 +740,9 @@ function zoomAt(mx,my,f){lastInteract=Date.now();setTimeout(()=>draw(T()),330);c
  cv.addEventListener('pointerdown',e=>{cv.setPointerCapture(e.pointerId);pts.set(e.pointerId,pos(e));if(pts.size==2){const[a,b]=[...pts.values()];pinch=Math.hypot(a[0]-b[0],a[1]-b[1])}});
  cv.addEventListener('pointermove',e=>{if(!pts.has(e.pointerId))return;const p=pos(e),o=pts.get(e.pointerId);pts.set(e.pointerId,p);
   if(pts.size==2){const[a,b]=[...pts.values()],dd=Math.hypot(a[0]-b[0],a[1]-b[1]);if(pinch){zoomAt((a[0]+b[0])/2,(a[1]+b[1])/2,dd/pinch)}pinch=dd}
-  else if(pts.size==1&&ZM.z>1){lastInteract=Date.now();setTimeout(()=>draw(T()),330);ZM.ox+=p[0]-o[0];ZM.oy+=p[1]-o[1];zClamp();draw(T())}});
- const up=e=>{pts.delete(e.pointerId);if(pts.size<2)pinch=null};cv.addEventListener('pointerup',up);cv.addEventListener('pointercancel',up);
+  else if(pts.size==1&&ZM.z>1){lastInteract=Date.now();setTimeout(()=>draw(T()),330);ZM.ox+=p[0]-o[0];ZM.oy+=p[1]-o[1];zClamp();draw(T())}
+  else if(pts.size==1&&ZM.z<=1&&!VIEWS[S.view]&&p[0]!=o[0]){lastInteract=Date.now();PAN+=(p[0]-o[0])/view.sx;PAN=((PAN+W/2)%W+W)%W-W/2;cv.style.cursor='grabbing';draw(T())}});
+ const up=e=>{pts.delete(e.pointerId);if(pts.size<2)pinch=null;if(!pts.size&&PAN){S.panLon=n180((+S.panLon||0)-PAN/W*360);PAN=0;cv.style.cursor='';save();dirty=true;vecKey='';dKey='';draw(T())}};cv.addEventListener('pointerup',up);cv.addEventListener('pointercancel',up);
  cv.addEventListener('dblclick',()=>resetZ())}
 const ZL=k=>k==0?'Z':k>0?'ABCDEFGHIKLM'[k-1]:'NOPQRSTUVWXY'[-k-1];
 function band(now){if(!L('band'))return;cx.setTransform(1,0,0,1,0,0);const vv=V(),d=cv.width/innerWidth,hb=Math.max(Math.round(34*d),view.bh||0),top=0,s=vv.sx,kz=Math.min(2.4,hb/(34*d));
@@ -1110,7 +1113,7 @@ function airlFill(){const box=document.querySelector('.airl');if(!box)return;con
 document.addEventListener('change',e=>{if(!e.target.classList.contains('airsel')||!e.target.value)return;const box=e.target.closest('.airl'),hid=box.querySelector('input[type=hidden]'),sel=hid.value.split(',').filter(Boolean);if(!sel.includes(e.target.value))sel.push(e.target.value);hid.value=sel.join(',');airlFill()});
 document.addEventListener('click',e=>{const t=e.target;if(t.classList.contains('airclr')){t.closest('.airl').querySelector('input[type=hidden]').value='';airlFill()}
  else if(t.closest('.airchip')&&t.dataset.c){const hid=t.closest('.airl').querySelector('input[type=hidden]');hid.value=hid.value.split(',').filter(c=>c&&c!==t.dataset.c).join(',');airlFill()}});
-F.addEventListener('submit',e=>{e.preventDefault();const old={...S},b=[];for(const el of F.elements){if(!el.name)continue;if(el.name.startsWith('box_')){if(el.checked)b.push(el.name.slice(4))}else if(el.type=='checkbox')S[el.name]=el.checked;else S[el.name]=el.tagName=='TEXTAREA'?el.value:el.value.trim()}
+F.addEventListener('submit',e=>{e.preventDefault();const old={...S},b=[];for(const el of F.elements){if(!el.name)continue;if(el.name.startsWith('box_')){if(el.checked)b.push(el.name.slice(4))}else if(el.type=='checkbox')S[el.name]=el.checked;else S[el.name]=el.tagName=='TEXTAREA'?el.value:el.value.trim()}if(S.center!==old.center)S.panLon=0;
  {const g=parseLoc(S.grid);S.grid=g==null?old.grid:g}S.call=(S.call||'').toUpperCase().replace(/[^A-Z0-9/]/g,'');S.boxes=b;save();$('dlg').classList.remove('on');
  if(S.demo=='year'&&old.demo!='year')demo0=performance.now();if(SATG.some(g=>!!S['sg_'+g[0]]!=!!old['sg_'+g[0]]))tles=[];if(S.flightArea!=old.flightArea||S.flightMax!=old.flightMax||S.flightAirlines!=old.flightAirlines)planes=[];
  if(S.call!=old.call||S.psk!=old.psk){psk=[];pskLive();loadPskHistory()}apply();refreshAll()});
