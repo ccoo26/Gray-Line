@@ -429,8 +429,7 @@ function decorate(g){
  if(L('co')&&COG){drawField(g,field(COG,24,11,'co',1),.5);ov=true}
  for(const k in NW){if(!L(k))continue;const v=GX[NW[k][1]];if(!v||!v.length)continue;const fn=NW[k][4]||(x=>x);if(k=='wCape')continue;drawField(g,field(v.map(x=>x==null?null:fn(x)),24,11,NW[k][3],1),.5);ov=true}
  if(L('drap')&&drapC){drawWrapped(g,drapC,.6);ov=true}
- if(ov)g.drawImage(shade,0,0);
- // thunderstorm potential goes on after the night shading, so storm zones stay bright at night too
+ // weather and data colour layers are no longer darkened on the night side, so they read the same day or night
  if(L('wCape')&&GX.cape&&GX.cape.length)drawField(g,capeField(GX.cape),.85);
  if(L('geoColor'))for(const im of satImg.geoColor)drawWrapped(g,im,1);
  if(L('irSat'))for(const im of satImg.irSat)drawWrapped(g,im,.85);
