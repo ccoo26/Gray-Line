@@ -8,6 +8,7 @@
 // GET /p?u=URL -> pass-through for NWS radar tiles (IEM), NWS alerts and PSK Reporter history, with CORS and a short cache
 // GET /route?cs=CALLSIGN&lat=..&lon=.. -> airports this flight number serves (adsb.lol, uses the plane's position), cached 10 min
 // GET /info?cs=CALLSIGN&hex=ICAO24 -> airline, from/to airports, aircraft type (adsbdb.com), cached a day
+// GET /tle?g=GROUP -> CelesTrak satellite orbit data (TLE), held 2 hours so CelesTrak is asked at most once per 2 h; an older copy is served if CelesTrak refuses
 // Reply: {"src":"opensky","t":1734000000,"ac":[[lon,lat,speed_m_s,track_deg,hex,callsign,alt_m,country],...]}
 
 const AREA = { na: [-170, -50, 8, 75], sa: [-95, -30, -58, 15], eu: [-25, 45, 33, 72], af: [-22, 55, -37, 38], as: [55, 150, -5, 60], oc: [105, 180, -50, 5] };
@@ -55,6 +56,26 @@ async function route(cs, lat, lon, ctx, origin) {
     if (f && f.origin && f.destination) out = { ok: true, src: 'adsbdb', airports: [p(f.origin), p(f.destination)] };
   }
   const res = json(out, out.ok ? 600 : 120); ctx.waitUntil(caches.default.put(key, res.clone())); return res;
+}
+
+const TLE_GROUPS = new Set(['stations', 'amateur', 'weather', 'gps-ops', 'visual', 'starlink']);
+async function tle(g, ctx) {
+  if (!TLE_GROUPS.has(g)) return json({ ok: false, err: 'unknown group' }, 300);
+  const fresh = new Request('https://gray-line.cache/tle/' + g), old = new Request('https://gray-line.cache/tle-old/' + g);
+  const hit = await caches.default.match(fresh); if (hit) return hit;
+  const mk = (body, age) => new Response(body, { headers: { ...CORS, 'Content-Type': 'text/plain', 'Cache-Control': `public, max-age=${age}` } });
+  try {
+    const r = await fetch(`https://celestrak.org/NORAD/elements/gp.php?GROUP=${g}&FORMAT=tle`, { headers: { 'User-Agent': 'GrayLine/1.0 (github.com/ccoo26/Gray-Line)' } });
+    const t = r.ok ? await r.text() : '';
+    if (r.ok && /^1 /m.test(t)) {
+      ctx.waitUntil(caches.default.put(fresh, mk(t, 7200)));
+      ctx.waitUntil(caches.default.put(old, mk(t, 7 * 86400)));
+      return mk(t, 1800);
+    }
+  } catch (e) {}
+  const stale = await caches.default.match(old);
+  if (stale) { const t = await stale.text(); ctx.waitUntil(caches.default.put(fresh, mk(t, 1800))); return mk(t, 600); }
+  return new Response('no data', { status: 503, headers: { ...CORS, 'Content-Type': 'text/plain', 'Cache-Control': 'no-store' } });
 }
 
 async function adsbdb(path) {
@@ -113,6 +134,7 @@ export default {
     if (url.pathname === '/p') return pass(url.searchParams.get('u') || '', ctx);
     if (url.pathname === '/route') return route((url.searchParams.get('cs') || '').toUpperCase().trim(), +url.searchParams.get('lat'), +url.searchParams.get('lon'), ctx, url.origin);
     if (url.pathname === '/info') return info((url.searchParams.get('cs') || '').toUpperCase().trim(), (url.searchParams.get('hex') || '').toLowerCase().trim(), ctx, url.origin);
+    if (url.pathname === '/tle') return tle((url.searchParams.get('g') || '').toLowerCase(), ctx);
     if (url.pathname === '/robots.txt') return new Response('User-agent: *\nAllow: /\n', { headers: { ...CORS, 'Content-Type': 'text/plain' } });
     if (url.pathname !== '/flights') return json({ ok: true, info: 'Gray Line flight data. Use /flights?area=all' }, 300);
     const area = AREA[url.searchParams.get('area')] ? url.searchParams.get('area') : 'all';
